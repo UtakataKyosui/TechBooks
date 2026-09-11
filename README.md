@@ -54,6 +54,26 @@ MYZENNS_ROOT=../MyZenns BOOK=deterministic-codegen-with-llm pnpm dev
 組版エンジンの比較は
 [`docs/typesetting-engine-evaluation.md`](docs/typesetting-engine-evaluation.md)に記録する。
 
+## 組版エンジンの選定
+
+2026年9月にminitypeとVivliostyle CLI 11.3.0を、同じZenn原稿とJIS B5の
+条件で比較した。VivliostyleはCSSによる紙面設計、PDF/X、EPUB、WebPubへの
+拡張性に優れ、試作でも `:::message`、`:::details`、脚注を保持できた。
+
+一方、試作ではPDFが約5.0MBとなり、minitype版の約550KBより大きかった。
+ビルド時間も約5.0秒に対してminitypeは約3.5秒だった。また、Chromium由来の
+PDFでは一部の日本語が互換漢字として抽出され、検索、コピー、アクセシビリティに
+影響することを確認した。単一HTMLによる試作ではPDF outlineも生成されなかった。
+
+用途は個人・サークルによる有償頒布であり、minitypeが明示的に許可する範囲に
+収まる。PDF/XやEPUBも現時点の必須要件ではない。このため、組版エンジンには
+minitype 0.1系を継続して使用する。法人・業務利用や複数形式での出力が必要に
+なった場合はVivliostyleを再評価する。
+
+比較中に見つかった `:::details` の本文欠落は、minitype用の変換を追加して
+修正した。詳しい計測結果と再評価条件は
+[`docs/typesetting-engine-evaluation.md`](docs/typesetting-engine-evaluation.md)に残す。
+
 ## フォント
 
 `fonts/` のSource HanとSource Code Proを使用する。MyZennsのスライドも同じ
