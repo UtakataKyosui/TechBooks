@@ -1,0 +1,24 @@
+{
+  "name": "@utakatakyosui/tech-books",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsx src/build.ts",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@minitype/minitype": "0.1.4",
+    "yaml": "^2.9.0",
+    "lowlight": "^3.3.0"
+  },
+  "devDependencies": {
+    "@minitype/vite-plugin": "0.1.2",
+    "@types/node": "^26.4.0",
+    "@types/pdfkit": "^0.17.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.0.0",
+    "vite": "^7.0.0"
+  }
+}

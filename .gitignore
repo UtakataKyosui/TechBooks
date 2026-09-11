@@ -1,0 +1,7 @@
+node_modules/
+out/
+font-caches.db*
+.vivliostyle/
+.env
+.env.local
+.DS_Store
