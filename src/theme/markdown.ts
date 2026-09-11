@@ -67,6 +67,28 @@ const messageContainer = (blocks: Block[], args: string[]): Block => {
   });
 };
 
+/** `:::details` を、見出し付きの展開済みボックスへ変換する。 */
+const detailsContainer = (blocks: Block[], args: string[]): Block => {
+  const title = args.join(" ").trim() || "詳細";
+  return box(
+    [
+      p(title, {
+        font: "SourceHanSansJP-Bold",
+        size: Q(11),
+        firstIndent: 0,
+        effects: [fill(keyColor)],
+      }),
+      ...blocks,
+    ],
+    {
+      padding: physical(3, 4),
+      borderRadius: 2,
+      border: left(solid(0.6, keyColor)),
+      background: [fill(messageBgColor)],
+    },
+  );
+};
+
 /**
  * mermaid のコードフェンスを、図の代わりに置くプレースホルダに変換する。
  * minitype は mermaid を描画しないため、図が抜け落ちたことが紙面で分かるようにする。
@@ -150,6 +172,7 @@ const tableBlock: NonNullable<MarkdownMapping["table"]> = (header, rows) =>
 /** Zenn の Markdown を minitype のブロックへ変換するマッピング。 */
 export const mapping: MarkdownMapping = {
   containers: {
+    details: detailsContainer,
     message: messageContainer,
   },
   code: (source, lang) =>
