@@ -1,37 +1,158 @@
 name: Build book PDF
 
+# GitHub はジョブごとの実行時間を 1 分単位に切り上げて課金する。
+# ジョブを 1 つにまとめ、起動そのものを減らすことで消費する分数を抑える。
+
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/**"
+      - "fonts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/build-book.yml"
   workflow_dispatch:
+    inputs:
+      book:
+        description: "ビルドする本の slug。空なら全冊をビルドする"
+        required: false
+        default: ""
+      myzenns_ref:
+        description: "MyZenns の commit SHA かブランチ名"
+        required: false
+        default: main
+
+concurrency:
+  group: build-book-${{ github.head_ref || github.ref }}-${{ inputs.book }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "12"
+
 jobs:
   build:
+    # job レベルで弾いた実行には runner が割り当てられず、課金されない。
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v4
+      - name: Checkout MyZenns books
+        uses: actions/checkout@v4
         with:
           repository: UtakataKyosui/MyZenns
+          ref: ${{ inputs.myzenns_ref || 'main' }}
           token: ${{ secrets.MYZENNS_READ_TOKEN }}
           path: myzenns
+          sparse-checkout: books
+          filter: blob:none
 
-      - uses: pnpm/action-setup@v4
+      - name: Plan
+        id: plan
+        env:
+          BOOK: ${{ inputs.book }}
+        run: |
+          if [ -n "$BOOK" ]; then
+            if ! printf '%s' "$BOOK" | grep -Eq '^[a-z0-9-]+$'; then
+              echo "::error::book には slug を指定する: $BOOK"
+              exit 1
+            fi
+            slugs="$BOOK"
+          else
+            slugs=$(find myzenns/books -mindepth 2 -maxdepth 2 -name config.yaml -printf '%h\n' \
+              | xargs -n1 basename | sort | tr '\n' ' ')
+          fi
+          # 本ごとの git tree hash を並べ、原稿が変わったときだけ PDF のキャッシュキーを変える。
+          trees=$(for s in $slugs; do printf '%s:%s\n' "$s" "$(git -C myzenns rev-parse "HEAD:books/$s")"; done)
+          {
+            echo "slugs=$slugs"
+            echo "books-hash=$(printf '%s' "$trees" | sha256sum | cut -c1-16)"
+            echo "myzenns-sha=$(git -C myzenns rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore PDF cache
+        id: pdf-cache
+        uses: actions/cache/restore@v4
         with:
-          version: 12
+          path: out
+          key: pdf-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.plan.outputs.books-hash }}
 
       - uses: actions/setup-node@v4
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
 
-      - run: pnpm install --frozen-lockfile
+      - name: Restore node_modules
+        id: nm-cache
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node${{ env.NODE_VERSION }}-pnpm${{ env.PNPM_VERSION }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
-      - run: pnpm build --source myzenns --all
+      - uses: pnpm/action-setup@v4
+        if: steps.pdf-cache.outputs.cache-hit != 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Install dependencies
+        if: steps.pdf-cache.outputs.cache-hit != 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+
+      # node_modules を復元したときは pnpm を入れずに済むよう、tsx を直接呼ぶ。
+      - name: Build
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
+        env:
+          BOOK: ${{ inputs.book }}
+        run: |
+          if [ -n "$BOOK" ]; then
+            node_modules/.bin/tsx src/build.ts --source myzenns --book "$BOOK"
+          else
+            node_modules/.bin/tsx src/build.ts --source myzenns --all
+          fi
+
+      - name: Save PDF cache
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out
+          key: ${{ steps.pdf-cache.outputs.cache-primary-key }}
+
+      - name: Write build info
+        env:
+          SLUGS: ${{ steps.plan.outputs.slugs }}
+          MYZENNS_SHA: ${{ steps.plan.outputs.myzenns-sha }}
+          PDF_HIT: ${{ steps.pdf-cache.outputs.cache-hit == 'true' }}
+          NM_HIT: ${{ steps.nm-cache.outputs.cache-hit == 'true' }}
+        run: |
+          {
+            echo "techbooks: $GITHUB_SHA"
+            echo "myzenns: $MYZENNS_SHA"
+            echo "books: $SLUGS"
+          } > build-info.txt
+          {
+            echo "| 項目 | 値 |"
+            echo "| --- | --- |"
+            echo "| 本 | $SLUGS |"
+            echo "| MyZenns | \`$MYZENNS_SHA\` |"
+            echo "| PDF キャッシュ | $PDF_HIT |"
+            echo "| node_modules キャッシュ | $NM_HIT |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: book-pdf
-          path: out/*.pdf
+          name: book-pdf-${{ github.run_number }}
+          path: |
+            out/*.pdf
+            build-info.txt
+          if-no-files-found: error
+          # PDF はすでに圧縮されているため、再圧縮に時間を使わない。
+          compression-level: 0
+          retention-days: 7
