@@ -111,20 +111,29 @@ jobs:
           echo "組版する本: ${todo:-なし}"
 
       # Node.js と pnpm は固定せず、実行のたびに最新版を使う。
+      # nodejs.org の一覧には alpha も載るため、正式版だけから選ぶ。
+      - name: Resolve Node.js version
+        id: node
+        if: steps.select.outputs.todo != ''
+        run: |
+          version=$(curl -fsSL https://nodejs.org/dist/index.json \
+            | jq -r '[.[] | select(.version | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "major=$(printf '%s' "$version" | cut -d. -f1)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
         if: steps.select.outputs.todo != ''
         with:
-          node-version: latest
+          node-version: ${{ steps.node.outputs.version }}
 
-      # node_modules には Node.js の ABI に依存するネイティブアドオンがないため、
-      # キーには lockfile だけを使い、Node.js と pnpm の更新でキャッシュを捨てない。
+      # better-sqlite3 は Node.js のメジャー版ごとにビルドが変わるため、キーにメジャー版を入れる。
       - name: Restore node_modules
         id: nm-cache
         if: steps.select.outputs.todo != ''
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+          key: nm-${{ runner.os }}-node${{ steps.node.outputs.major }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - uses: pnpm/action-setup@v4
         if: steps.select.outputs.todo != '' && steps.nm-cache.outputs.cache-hit != 'true'
@@ -218,6 +227,7 @@ jobs:
           SLUGS: ${{ steps.plan.outputs.slugs }}
           TODO: ${{ steps.select.outputs.todo }}
           MYZENNS_SHA: ${{ steps.plan.outputs.myzenns-sha }}
+          BUILT_WITH_NODE: ${{ steps.node.outputs.version }}
           PDF_HIT: ${{ steps.pdf-cache.outputs.cache-hit == 'true' }}
           NM_HIT: ${{ steps.nm-cache.outputs.cache-hit == 'true' }}
         run: |
@@ -232,6 +242,7 @@ jobs:
             echo "| 本 | $SLUGS |"
             echo "| 組版した本 | ${TODO:-なし} |"
             echo "| MyZenns | \`$MYZENNS_SHA\` |"
+            echo "| 組版した Node.js | ${BUILT_WITH_NODE:-なし} |"
             echo "| PDF キャッシュの完全一致 | $PDF_HIT |"
             echo "| node_modules キャッシュ | $NM_HIT |"
           } >> "$GITHUB_STEP_SUMMARY"
