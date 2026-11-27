@@ -20,7 +20,7 @@ on:
         required: false
         default: ""
       myzenns_ref:
-        description: "MyZenns の commit SHA かブランチ名"
+        description: "MyZenns の commit SHA かブランチ名。実際に使った SHA は build-info.txt に残る"
         required: false
         default: main
 
@@ -34,6 +34,9 @@ permissions:
 env:
   NODE_VERSION: "24"
   PNPM_VERSION: "12"
+  # PR では組版の変更だけを比べられるよう、原稿をこの commit に固定する。
+  # 新しい原稿で確かめたくなったら、この SHA を更新する。
+  MYZENNS_PR_SHA: dff25adbdc6c3d539213eee91a2dc62e65e14751
 
 jobs:
   build:
@@ -48,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: UtakataKyosui/MyZenns
-          ref: ${{ inputs.myzenns_ref || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && env.MYZENNS_PR_SHA || inputs.myzenns_ref || 'main' }}
           token: ${{ secrets.MYZENNS_READ_TOKEN }}
           path: myzenns
           sparse-checkout: books
@@ -77,6 +80,7 @@ jobs:
             echo "slugs=$slugs"
             echo "books-hash=$(sha256sum "$RUNNER_TEMP/trees.txt" | cut -c1-16)"
             echo "myzenns-sha=$(git -C myzenns rev-parse HEAD)"
+            echo "myzenns-short-sha=$(git -C myzenns rev-parse --short=7 HEAD)"
           } >> "$GITHUB_OUTPUT"
 
       # 組版の入力が同じ前回の PDF を restore-keys で戻し、tree hash が一致する本は使い回す。
@@ -181,7 +185,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: book-pdf-${{ github.run_number }}
+          name: book-pdf-${{ github.run_number }}-myzenns-${{ steps.plan.outputs.myzenns-short-sha }}
           path: |
             out/*.pdf
             build-info.txt

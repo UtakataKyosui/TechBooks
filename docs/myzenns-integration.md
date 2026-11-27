@@ -25,6 +25,10 @@ TechBooksの `--source` または `MYZENNS_ROOT` にMyZennsのルートを渡す
 `workflow_dispatch` から手動で実行する。入力値には対象のbook slugと
 MyZennsのcommit SHAかブランチ名を使い、slugを空にすると全冊をビルドする。
 PRでは、組版に関わるファイルを変えたときだけ全冊をビルドして確かめる。
+PRの実行は、原稿をワークフローの `MYZENNS_PR_SHA` のcommitに固定し、
+組版の変更による違いだけを比べられるようにする。手動実行で使ったMyZenns
+のSHAは、Artifactの名前と `build-info.txt` に残る。同じPDFを作り直すときは、
+そのSHAを `myzenns_ref` に渡す。
 
 処理の流れは次のとおりです。
 
