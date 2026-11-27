@@ -21,20 +21,44 @@ TechBooksの `--source` または `MYZENNS_ROOT` にMyZennsのルートを渡す
 
 ## CI
 
-初期段階ではTechBooksの `workflow_dispatch` から手動でビルドする。
-入力値には対象のbook slugとMyZennsのcommit SHAを使う。
+`.github/workflows/build-book.yml` がPDFをビルドする。PDFが必要なときは
+`workflow_dispatch` から手動で実行する。入力値には対象のbook slugと
+MyZennsのcommit SHAかブランチ名を使い、slugを空にすると全冊をビルドする。
+PRでは、組版に関わるファイルを変えたときだけ全冊をビルドして確かめる。
 
 処理の流れは次のとおりです。
 
 1. TechBooksをcheckoutする。
-2. 読み取り専用トークンでMyZennsの指定commitをcheckoutする。
-3. `pnpm install --frozen-lockfile` を実行する。
-4. 指定したslugをビルドする。
-5. PDFとビルド情報をActions Artifactとして保存する。
+2. 読み取り専用トークンでMyZennsの指定commitの `books/` だけをcheckoutする。
+3. 本ごとのgit tree hashを集める。
+4. 組版の入力が同じ前回のPDFをキャッシュから戻し、tree hashが変わった本だけを組版する。
+5. PDFとビルド情報をActions Artifactとして7日間保存する。
 
 privateリポジトリ間のcheckoutには、MyZennsだけを読めるfine-grained PATか
-GitHub Appのinstallation tokenを使う。標準の `GITHUB_TOKEN` が別のprivate
+GitHub Appのinstallation tokenを使う。トークンはsecretの
+`MYZENNS_READ_TOKEN` に登録する。標準の `GITHUB_TOKEN` が別のprivate
 リポジトリを読めることを前提にしない。
+
+### 実行時間
+
+TechBooksはprivateのため、実行時間はActionsの無料枠から引かれる。GitHubは
+ジョブごとの実行時間を1分単位へ切り上げるので、ジョブを1つにまとめ、
+起動の回数を減らす。draftのPRと、組版に関わらないファイルだけの変更では
+ワークフローを起動しない。同じブランチで新しい実行が始まると、古い実行は
+取り消される。
+
+PR #4で測ったジョブの実行時間は次のとおりで、どの経路も課金は1分に収まる。
+
+| 経路 | 実行時間 |
+| --- | --- |
+| キャッシュなしで依存関係のインストールから全冊を組版する | 58秒 |
+| node_modulesを戻して全冊を組版する | 36秒 |
+| 前回のPDFをそのまま返す | 14秒 |
+
+キャッシュのない経路が1分の境目に近い。本が増えて1分を超えたら、
+`font-caches.db` のキャッシュを試す。手元では1冊のビルドが4.8秒から
+1.5秒に縮んだが、216MBあり、圧縮しても約30MBあるため、戻す時間と比べて
+判断する。
 
 自動連携が必要になったら、MyZennsの `books/**` 更新時に
 `repository_dispatch` を送る。ただし、外部書き込み用credentialと失敗時の
