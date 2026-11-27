@@ -32,8 +32,6 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "24"
-  PNPM_VERSION: "12"
   # PR では組版の変更だけを比べられるよう、原稿をこの commit に固定する。
   # 新しい原稿で確かめたくなったら、この SHA を更新する。
   MYZENNS_PR_SHA: dff25adbdc6c3d539213eee91a2dc62e65e14751
@@ -94,9 +92,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: out
-          key: ${{ env.PDF_KEY_PREFIX }}-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.plan.outputs.books-hash }}
+          key: ${{ env.PDF_KEY_PREFIX }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.plan.outputs.books-hash }}
           restore-keys: |
-            ${{ env.PDF_KEY_PREFIX }}-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+            ${{ env.PDF_KEY_PREFIX }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
 
       - name: Select books to build
         id: select
@@ -112,23 +110,26 @@ jobs:
           echo "todo=$todo" >> "$GITHUB_OUTPUT"
           echo "組版する本: ${todo:-なし}"
 
+      # Node.js と pnpm は固定せず、実行のたびに最新版を使う。
       - uses: actions/setup-node@v4
         if: steps.select.outputs.todo != ''
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: latest
 
+      # node_modules には Node.js の ABI に依存するネイティブアドオンがないため、
+      # キーには lockfile だけを使い、Node.js と pnpm の更新でキャッシュを捨てない。
       - name: Restore node_modules
         id: nm-cache
         if: steps.select.outputs.todo != ''
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-node${{ env.NODE_VERSION }}-pnpm${{ env.PNPM_VERSION }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+          key: nm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - uses: pnpm/action-setup@v4
         if: steps.select.outputs.todo != '' && steps.nm-cache.outputs.cache-hit != 'true'
         with:
-          version: ${{ env.PNPM_VERSION }}
+          version: latest
 
       - name: Install dependencies
         if: steps.select.outputs.todo != '' && steps.nm-cache.outputs.cache-hit != 'true'

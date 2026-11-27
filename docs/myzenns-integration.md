@@ -45,6 +45,10 @@ GitHub Appのinstallation tokenを使う。トークンはsecretの
 `MYZENNS_READ_TOKEN` に登録する。標準の `GITHUB_TOKEN` が別のprivate
 リポジトリを読めることを前提にしない。
 
+Node.jsとpnpmは版を固定せず、実行のたびに最新版を入れる。pnpmのメジャー更新で
+lockfileの形式が変わり `--frozen-lockfile` が失敗したら、手元で最新のpnpmを使って
+`pnpm install` を実行し、更新したlockfileをcommitする。
+
 ### PDFの暗号化
 
 PDFは原稿をそのまま含むため、キャッシュとArtifactに入れる前に暗号化する。
