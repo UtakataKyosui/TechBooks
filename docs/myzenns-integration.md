@@ -49,6 +49,10 @@ Node.jsとpnpmは版を固定せず、実行のたびに最新版を入れる。
 lockfileの形式が変わり `--frozen-lockfile` が失敗したら、手元で最新のpnpmを使って
 `pnpm install` を実行し、更新したlockfileをcommitする。
 
+ワークフローが使うActionは、`.github/workflows/actions.lock` にcommit SHAで固定する。
+Actionを足したり版を上げたりしたら、`gh actions-lock` を実行してlockfileを更新する。
+このファイルは手で書き換えない。
+
 ### PDFの暗号化
 
 PDFは原稿をそのまま含むため、キャッシュとArtifactに入れる前に暗号化する。
