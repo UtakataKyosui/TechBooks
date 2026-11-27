@@ -69,54 +69,85 @@ jobs:
             slugs=$(find myzenns/books -mindepth 2 -maxdepth 2 -name config.yaml -printf '%h\n' \
               | xargs -n1 basename | sort | tr '\n' ' ')
           fi
-          # 本ごとの git tree hash を並べ、原稿が変わったときだけ PDF のキャッシュキーを変える。
-          trees=$(for s in $slugs; do printf '%s:%s\n' "$s" "$(git -C myzenns rev-parse "HEAD:books/$s")"; done)
+          # 本ごとの git tree hash を並べ、原稿が変わった本だけを組版し直す。
+          for s in $slugs; do
+            printf '%s:%s\n' "$s" "$(git -C myzenns rev-parse "HEAD:books/$s")"
+          done > "$RUNNER_TEMP/trees.txt"
           {
             echo "slugs=$slugs"
-            echo "books-hash=$(printf '%s' "$trees" | sha256sum | cut -c1-16)"
+            echo "books-hash=$(sha256sum "$RUNNER_TEMP/trees.txt" | cut -c1-16)"
             echo "myzenns-sha=$(git -C myzenns rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
+      # 組版の入力が同じ前回の PDF を restore-keys で戻し、tree hash が一致する本は使い回す。
       - name: Restore PDF cache
         id: pdf-cache
         uses: actions/cache/restore@v4
         with:
           path: out
           key: pdf-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.plan.outputs.books-hash }}
+          restore-keys: |
+            pdf-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+
+      - name: Select books to build
+        id: select
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
+        run: |
+          todo=""
+          while IFS= read -r line; do
+            if ! grep -qxF "$line" out/manifest.txt 2>/dev/null; then
+              todo="$todo ${line%%:*}"
+            fi
+          done < "$RUNNER_TEMP/trees.txt"
+          todo="${todo# }"
+          echo "todo=$todo" >> "$GITHUB_OUTPUT"
+          echo "組版する本: ${todo:-なし}"
 
       - uses: actions/setup-node@v4
-        if: steps.pdf-cache.outputs.cache-hit != 'true'
+        if: steps.select.outputs.todo != ''
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Restore node_modules
         id: nm-cache
-        if: steps.pdf-cache.outputs.cache-hit != 'true'
+        if: steps.select.outputs.todo != ''
         uses: actions/cache@v4
         with:
           path: node_modules
           key: nm-${{ runner.os }}-node${{ env.NODE_VERSION }}-pnpm${{ env.PNPM_VERSION }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - uses: pnpm/action-setup@v4
-        if: steps.pdf-cache.outputs.cache-hit != 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.select.outputs.todo != '' && steps.nm-cache.outputs.cache-hit != 'true'
         with:
           version: ${{ env.PNPM_VERSION }}
 
       - name: Install dependencies
-        if: steps.pdf-cache.outputs.cache-hit != 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.select.outputs.todo != '' && steps.nm-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
 
       # node_modules を復元したときは pnpm を入れずに済むよう、tsx を直接呼ぶ。
       - name: Build
+        if: steps.select.outputs.todo != ''
+        env:
+          TODO: ${{ steps.select.outputs.todo }}
+        run: |
+          args=()
+          for s in $TODO; do args+=(--book "$s"); done
+          node_modules/.bin/tsx src/build.ts --source myzenns "${args[@]}"
+
+      - name: Update manifest
         if: steps.pdf-cache.outputs.cache-hit != 'true'
         env:
-          BOOK: ${{ inputs.book }}
+          SLUGS: ${{ steps.plan.outputs.slugs }}
         run: |
-          if [ -n "$BOOK" ]; then
-            node_modules/.bin/tsx src/build.ts --source myzenns --book "$BOOK"
-          else
-            node_modules/.bin/tsx src/build.ts --source myzenns --all
-          fi
+          mkdir -p out
+          # 対象から外れた本の PDF を、次のキャッシュへ持ち越さない。
+          for pdf in out/*.pdf; do
+            [ -e "$pdf" ] || continue
+            slug=$(basename "$pdf" .pdf)
+            case " $SLUGS " in *" $slug "*) ;; *) rm -f "$pdf" ;; esac
+          done
+          cp "$RUNNER_TEMP/trees.txt" out/manifest.txt
 
       - name: Save PDF cache
         if: steps.pdf-cache.outputs.cache-hit != 'true'
@@ -128,6 +159,7 @@ jobs:
       - name: Write build info
         env:
           SLUGS: ${{ steps.plan.outputs.slugs }}
+          TODO: ${{ steps.select.outputs.todo }}
           MYZENNS_SHA: ${{ steps.plan.outputs.myzenns-sha }}
           PDF_HIT: ${{ steps.pdf-cache.outputs.cache-hit == 'true' }}
           NM_HIT: ${{ steps.nm-cache.outputs.cache-hit == 'true' }}
@@ -141,8 +173,9 @@ jobs:
             echo "| 項目 | 値 |"
             echo "| --- | --- |"
             echo "| 本 | $SLUGS |"
+            echo "| 組版した本 | ${TODO:-なし} |"
             echo "| MyZenns | \`$MYZENNS_SHA\` |"
-            echo "| PDF キャッシュ | $PDF_HIT |"
+            echo "| PDF キャッシュの完全一致 | $PDF_HIT |"
             echo "| node_modules キャッシュ | $NM_HIT |"
           } >> "$GITHUB_STEP_SUMMARY"
 
