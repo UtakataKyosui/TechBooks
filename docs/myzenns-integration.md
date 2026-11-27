@@ -70,20 +70,18 @@ gh variable set PDF_PASSWORD_VERSION -R UtakataKyosui/TechBooks --body 2
 
 publicにすると、Artifactとログはログインした誰でも読めるようになる。
 forkからのPRはbaseブランチのキャッシュを戻せるため、ワークフローを書き換えれば
-secretを使わずにキャッシュの中身を取り出せる。切り替える前に次を行う。
+secretを使わずにキャッシュの中身を取り出せる。キャッシュとArtifactには
+暗号化したPDFしか入れないため、取り出されても開けない。
 
-1. 暗号化を入れる前に作ったArtifactをすべて消す。
-2. `pdf-node` で始まる、暗号化を入れる前のキャッシュをすべて消す。
-3. 外部の人のPRでワークフローを動かすときに、承認を求める設定にする。
+暗号化を入れる前に作ったArtifactと、`pdf-node` で始まるキャッシュは
+2026年11月28日にすべて消した。
 
-```bash
-gh api repos/UtakataKyosui/TechBooks/actions/artifacts --paginate -q '.artifacts[].id' \
-  | xargs -I{} gh api -X DELETE repos/UtakataKyosui/TechBooks/actions/artifacts/{}
-gh cache list -R UtakataKyosui/TechBooks --key pdf-node --json key -q '.[].key' \
-  | xargs -I{} gh cache delete -R UtakataKyosui/TechBooks {}
-gh api -X PUT repos/UtakataKyosui/TechBooks/actions/permissions/fork-pr-contributor-approval \
-  -f approval_policy=all_external_contributors
-```
+forkからのPRにはsecretが渡らないため、原稿もパスワードも読めない。
+外部の人のPRに承認を求める設定は追加しない。初めての人のPRで承認を待つ
+GitHubの既定値は変えない。
+
+ワークフローには `pull_request_target` を使わない。このイベントはforkからの
+PRにもsecretを渡すため、上の前提が成り立たなくなる。
 
 ### 実行時間
 
