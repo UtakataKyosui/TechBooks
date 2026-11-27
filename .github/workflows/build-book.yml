@@ -37,6 +37,11 @@ env:
   # PR では組版の変更だけを比べられるよう、原稿をこの commit に固定する。
   # 新しい原稿で確かめたくなったら、この SHA を更新する。
   MYZENNS_PR_SHA: dff25adbdc6c3d539213eee91a2dc62e65e14751
+  QPDF_VERSION: "12.4.2"
+  QPDF_SHA256: db367d897829f22c4198ce1094143c9d467bd6ee7dfabc44ba6f02056b24f8b1
+  # PDF_PASSWORD を変えたら、repository variable の PDF_PASSWORD_VERSION を上げる。
+  # 古いパスワードで暗号化したキャッシュを使い回さないよう、キャッシュキーに入れる。
+  PDF_KEY_PREFIX: pdf-enc${{ vars.PDF_PASSWORD_VERSION || '1' }}
 
 jobs:
   build:
@@ -89,9 +94,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: out
-          key: pdf-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.plan.outputs.books-hash }}
+          key: ${{ env.PDF_KEY_PREFIX }}-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.plan.outputs.books-hash }}
           restore-keys: |
-            pdf-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+            ${{ env.PDF_KEY_PREFIX }}-node${{ env.NODE_VERSION }}-${{ hashFiles('src/**', 'fonts/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
 
       - name: Select books to build
         id: select
@@ -138,6 +143,53 @@ jobs:
           args=()
           for s in $TODO; do args+=(--book "$s"); done
           node_modules/.bin/tsx src/build.ts --source myzenns "${args[@]}"
+
+      # runner には qpdf が入っていないため、配布されている静的ビルドを取ってくる。
+      - name: Set up qpdf
+        run: |
+          zip="$RUNNER_TEMP/qpdf.zip"
+          curl -fsSL -o "$zip" \
+            "https://github.com/qpdf/qpdf/releases/download/v${QPDF_VERSION}/qpdf-${QPDF_VERSION}-bin-linux-x86_64.zip"
+          echo "$QPDF_SHA256  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/qpdf"
+          echo "$RUNNER_TEMP/qpdf/bin" >> "$GITHUB_PATH"
+
+      - name: Encrypt PDFs
+        if: steps.select.outputs.todo != ''
+        env:
+          TODO: ${{ steps.select.outputs.todo }}
+          PDF_PASSWORD: ${{ secrets.PDF_PASSWORD }}
+        run: |
+          if [ -z "$PDF_PASSWORD" ]; then
+            echo "::error::secret PDF_PASSWORD がないため、PDF を暗号化できない"
+            exit 1
+          fi
+          # パスワードをプロセスの引数に出さないよう、qpdf の引数ファイルに書く。
+          # 権限パスワードは誰も使わないため、実行ごとに乱数で作る。
+          argfile="$RUNNER_TEMP/qpdf-args"
+          (
+            umask 077
+            printf '%s\n' --encrypt "--user-password=$PDF_PASSWORD" \
+              "--owner-password=$(openssl rand -hex 32)" --bits=256 -- > "$argfile"
+          )
+          for s in $TODO; do
+            qpdf "@$argfile" --replace-input "out/$s.pdf"
+          done
+          rm -f "$argfile"
+
+      # 平文の PDF がキャッシュと Artifact に入らないよう、すべての PDF を確かめる。
+      - name: Verify PDFs are encrypted
+        run: |
+          status=0
+          for pdf in out/*.pdf; do
+            [ -e "$pdf" ] || continue
+            if qpdf --requires-password "$pdf"; then
+              continue
+            fi
+            echo "::error::暗号化されていない PDF がある: $pdf"
+            status=1
+          done
+          exit "$status"
 
       - name: Update manifest
         if: steps.pdf-cache.outputs.cache-hit != 'true'

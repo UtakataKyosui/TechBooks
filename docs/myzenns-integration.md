@@ -36,12 +36,54 @@ PRの実行は、原稿をワークフローの `MYZENNS_PR_SHA` のcommitに固
 2. 読み取り専用トークンでMyZennsの指定commitの `books/` だけをcheckoutする。
 3. 本ごとのgit tree hashを集める。
 4. 組版の入力が同じ前回のPDFをキャッシュから戻し、tree hashが変わった本だけを組版する。
-5. PDFとビルド情報をActions Artifactとして7日間保存する。
+5. 組版したPDFに、開くときのパスワードをAES-256でかける。
+6. すべてのPDFが暗号化されていることを確かめる。1つでも平文があれば失敗する。
+7. PDFとビルド情報をActions Artifactとして7日間保存する。
 
 privateリポジトリ間のcheckoutには、MyZennsだけを読めるfine-grained PATか
 GitHub Appのinstallation tokenを使う。トークンはsecretの
 `MYZENNS_READ_TOKEN` に登録する。標準の `GITHUB_TOKEN` が別のprivate
 リポジトリを読めることを前提にしない。
+
+### PDFの暗号化
+
+PDFは原稿をそのまま含むため、キャッシュとArtifactに入れる前に暗号化する。
+暗号化にはqpdfの静的ビルドを使い、ワークフローに書いた版とSHA-256で固定する。
+開くときのパスワードはsecretの `PDF_PASSWORD` に置く。印刷やコピーを
+制限する権限パスワードはツールで外せるため使わず、実行ごとに乱数で作る。
+
+パスワードは推測されない長さのランダムな文字列にする。
+
+```bash
+openssl rand -base64 24 | gh secret set PDF_PASSWORD -R UtakataKyosui/TechBooks
+```
+
+パスワードを変えたら、repository variableの `PDF_PASSWORD_VERSION` を
+1つ上げる。キャッシュキーにこの値が入っているため、古いパスワードで
+暗号化したPDFは使い回されない。
+
+```bash
+gh variable set PDF_PASSWORD_VERSION -R UtakataKyosui/TechBooks --body 2
+```
+
+### publicに切り替える前に
+
+publicにすると、Artifactとログはログインした誰でも読めるようになる。
+forkからのPRはbaseブランチのキャッシュを戻せるため、ワークフローを書き換えれば
+secretを使わずにキャッシュの中身を取り出せる。切り替える前に次を行う。
+
+1. 暗号化を入れる前に作ったArtifactをすべて消す。
+2. `pdf-node` で始まる、暗号化を入れる前のキャッシュをすべて消す。
+3. 外部の人のPRでワークフローを動かすときに、承認を求める設定にする。
+
+```bash
+gh api repos/UtakataKyosui/TechBooks/actions/artifacts --paginate -q '.artifacts[].id' \
+  | xargs -I{} gh api -X DELETE repos/UtakataKyosui/TechBooks/actions/artifacts/{}
+gh cache list -R UtakataKyosui/TechBooks --key pdf-node --json key -q '.[].key' \
+  | xargs -I{} gh cache delete -R UtakataKyosui/TechBooks {}
+gh api -X PUT repos/UtakataKyosui/TechBooks/actions/permissions/fork-pr-contributor-approval \
+  -f approval_policy=all_external_contributors
+```
 
 ### 実行時間
 
