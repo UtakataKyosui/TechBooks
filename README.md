@@ -24,6 +24,7 @@ TechBooksとMyZennsを同じディレクトリにcheckoutした場合は、次�
 
 ```bash
 pnpm build --source ../MyZenns --book deterministic-codegen-with-llm
+pnpm build --source ../MyZenns --book deterministic-codegen-with-llm --book tauri-app-from-scratch
 pnpm build --source ../MyZenns --all
 ```
 
