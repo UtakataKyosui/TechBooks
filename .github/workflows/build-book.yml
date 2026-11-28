@@ -245,27 +245,37 @@ jobs:
           key: ${{ steps.pdf-cache.outputs.cache-primary-key }}
 
       - name: Write build info
+        id: info
         env:
           SLUGS: ${{ steps.plan.outputs.slugs }}
+          PARTIAL: ${{ steps.plan.outputs.partial }}
           TODO: ${{ steps.select.outputs.todo }}
           MYZENNS_SHA: ${{ steps.plan.outputs.myzenns-sha }}
           BUILT_WITH_NODE: ${{ steps.node.outputs.version }}
           PDF_HIT: ${{ steps.pdf-cache.outputs.cache-hit == 'true' }}
           NM_HIT: ${{ steps.nm-cache.outputs.cache-hit == 'true' }}
         run: |
-          # キャッシュには対象外の本の PDF も入っているため、対象の本だけを Artifact に入れる。
+          # 本を指定した実行では、指定した本を Artifact に入れる。
+          # 全冊の実行では、この実行で組版し直した本だけを入れる。
+          if [ "$PARTIAL" = true ]; then
+            ship="$SLUGS"
+          else
+            ship="$TODO"
+          fi
+          echo "books=$ship" >> "$GITHUB_OUTPUT"
           mkdir -p dist
-          for s in $SLUGS; do cp "out/$s.pdf" dist/; done
+          for s in $ship; do cp "out/$s.pdf" dist/; done
           {
             echo "techbooks: $GITHUB_SHA"
             echo "myzenns: $MYZENNS_SHA"
-            echo "books: $SLUGS"
+            echo "books: $ship"
           } > dist/build-info.txt
           {
             echo "| 項目 | 値 |"
             echo "| --- | --- |"
             echo "| 本 | $SLUGS |"
             echo "| 組版した本 | ${TODO:-なし} |"
+            echo "| Artifact に入れた本 | ${ship:-なし} |"
             echo "| MyZenns | \`$MYZENNS_SHA\` |"
             echo "| 組版した Node.js | ${BUILT_WITH_NODE:-なし} |"
             echo "| PDF キャッシュの完全一致 | $PDF_HIT |"
@@ -273,6 +283,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7.0.2
+        if: steps.info.outputs.books != ''
         with:
           name: book-pdf-${{ github.run_number }}-myzenns-${{ steps.plan.outputs.myzenns-short-sha }}
           path: dist/
