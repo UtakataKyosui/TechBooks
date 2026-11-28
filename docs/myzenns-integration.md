@@ -53,6 +53,15 @@ lockfileの形式が変わり `--frozen-lockfile` が失敗したら、手元で
 Actionを足したり版を上げたりしたら、`gh actions-lock` を実行してlockfileを更新する。
 このファイルは手で書き換えない。
 
+Actionとnpmの依存関係は、Dependabotが週に1回、エコシステムごとに1つのPRで
+最新版へ上げる。DependabotのPRにはActionsのsecretが渡らないため、
+`MYZENNS_READ_TOKEN` と `PDF_PASSWORD` をDependabotのsecretにも登録する。
+
+```bash
+gh secret set MYZENNS_READ_TOKEN --app dependabot -R UtakataKyosui/TechBooks
+gh secret set PDF_PASSWORD --app dependabot -R UtakataKyosui/TechBooks
+```
+
 ### PDFの暗号化
 
 PDFは原稿をそのまま含むため、キャッシュとArtifactに入れる前に暗号化する。
