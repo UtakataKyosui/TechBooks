@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       book:
-        description: "ビルドする本の slug。空なら全冊をビルドする"
+        description: "ビルドする本の slug。空白で区切って複数指定でき、空なら全冊をビルドする"
         required: false
         default: ""
       myzenns_ref:
@@ -67,15 +67,20 @@ jobs:
           BOOK: ${{ inputs.book }}
         run: |
           if [ -n "$BOOK" ]; then
-            if ! printf '%s' "$BOOK" | grep -Eq '^[a-z0-9-]+$'; then
-              echo "::error::book には slug を指定する: $BOOK"
-              exit 1
-            fi
-            if [ ! -f "myzenns/books/$BOOK/config.yaml" ]; then
-              echo "::error::MyZenns に本がない: $BOOK"
-              exit 1
-            fi
-            slugs="$BOOK"
+            slugs=""
+            read -ra requested <<< "$BOOK"
+            for s in "${requested[@]}"; do
+              if ! printf '%s' "$s" | grep -Eq '^[a-z0-9-]+$'; then
+                echo "::error::book には slug を空白で区切って指定する: $s"
+                exit 1
+              fi
+              if [ ! -f "myzenns/books/$s/config.yaml" ]; then
+                echo "::error::MyZenns に本がない: $s"
+                exit 1
+              fi
+              case " $slugs " in *" $s "*) ;; *) slugs="$slugs $s" ;; esac
+            done
+            slugs="${slugs# }"
             partial=true
           else
             partial=false

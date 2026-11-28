@@ -21,9 +21,12 @@ TechBooksの `--source` または `MYZENNS_ROOT` にMyZennsのルートを渡す
 
 ## CI
 
-`.github/workflows/build-book.yml` がPDFをビルドする。PDFが必要なときは
-`workflow_dispatch` から手動で実行する。入力値には対象のbook slugと
-MyZennsのcommit SHAかブランチ名を使い、slugを空にすると全冊をビルドする。
+`.github/workflows/build-book.yml` がPDFをビルドする。MyZennsの `books/**`
+がmainへ入ると、MyZenns側のワークフローが変わった本だけを指定して
+`workflow_dispatch` で起動する（[MyZennsからの自動ビルド](#myzennsからの自動ビルド)）。
+手動でも実行できる。入力値には対象のbook slugと
+MyZennsのcommit SHAかブランチ名を使う。slugは空白で区切って複数指定でき、
+空にすると全冊をビルドする。
 PRでは、組版に関わるファイルを変えたときだけ全冊をビルドして確かめる。
 PRの実行は、原稿をワークフローの `MYZENNS_PR_SHA` のcommitに固定し、
 組版の変更による違いだけを比べられるようにする。手動実行で使ったMyZenns
@@ -38,7 +41,9 @@ PRの実行は、原稿をワークフローの `MYZENNS_PR_SHA` のcommitに固
 4. 組版の入力が同じ前回のPDFをキャッシュから戻し、tree hashが変わった本だけを組版する。
 5. 組版したPDFに、開くときのパスワードをAES-256でかける。
 6. すべてのPDFが暗号化されていることを確かめる。1つでも平文があれば失敗する。
-7. PDFとビルド情報をActions Artifactとして7日間保存する。
+7. キャッシュを保存する。一部の本だけの実行では、他の本のPDFとmanifestの行を
+   残し、次の全冊ビルドで使い回す。全冊の実行では、MyZennsから消えた本のPDFを除く。
+8. 対象の本のPDFとビルド情報をActions Artifactとして7日間保存する。
 
 privateリポジトリ間のcheckoutには、MyZennsだけを読めるfine-grained PATか
 GitHub Appのinstallation tokenを使う。トークンはsecretの
@@ -128,9 +133,99 @@ privateだった間にPR #4で測ったジョブの実行時間は次のとお�
 1.5秒に縮んだが、216MBあり、圧縮しても約30MBあるため、戻す時間と比べて
 判断する。
 
-自動連携が必要になったら、MyZennsの `books/**` 更新時に
-`repository_dispatch` を送る。ただし、外部書き込み用credentialと失敗時の
-再実行経路が増えるため、手動ビルドが安定してから追加する。
+### MyZennsからの自動ビルド
+
+MyZennsの `books/**` がmainへ入ったら、MyZenns側のワークフローが
+変わった本のslugとcommit SHAを入力値にして、TechBooksの `build-book.yml` を
+`workflow_dispatch` で起動する。
+
+`repository_dispatch` は使わない。このAPIはTechBooksへのContentsの書き込み権限を
+要求し、そのトークンでブランチへpushできてしまう。`workflow_dispatch` は
+Actionsの書き込み権限で足り、TechBooksのコードを書き換えられない。
+
+#### トークン
+
+MyZennsのActions secret `TECHBOOKS_DISPATCH_TOKEN` に、次のfine-grained PATを置く。
+
+| 項目 | 値 |
+| --- | --- |
+| Repository access | `UtakataKyosui/TechBooks` だけ |
+| Repository permissions | Actions: Read and write（Metadata: Readは自動で付く） |
+| 有効期限 | 1年以内。切れる前に作り直して secret を更新する |
+
+このトークンでは、TechBooksのワークフローの実行、取り消し、再実行と、
+Artifactとキャッシュの削除ができる。キャッシュとArtifactには暗号化したPDFしか
+入れないため、漏れても原稿は読めない。
+
+```bash
+gh secret set TECHBOOKS_DISPATCH_TOKEN -R UtakataKyosui/MyZenns
+```
+
+#### MyZennsに置くワークフロー
+
+MyZennsの `.github/workflows/build-techbooks.yml` に置く。
+
+```yaml
+name: Build TechBooks PDF
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "books/**"
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: books
+          filter: blob:none
+
+      - name: Dispatch TechBooks build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_TOKEN: ${{ secrets.TECHBOOKS_DISPATCH_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # compare API は 300 ファイルまでしか返さない。比べられないときは全冊をビルドする。
+          books=""
+          if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+              --jq '.files[].filename') \
+            && [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ]; then
+            for s in $(printf '%s\n' "$files" | sed -n 's|^books/\([^/]*\)/.*|\1|p' | sort -u); do
+              if [ -f "books/$s/config.yaml" ]; then
+                books="$books $s"
+              fi
+            done
+            books="${books# }"
+            if [ -z "$books" ]; then
+              echo "ビルドする本がない"
+              exit 0
+            fi
+          fi
+          echo "ビルドする本: ${books:-全冊}"
+          GH_TOKEN="$DISPATCH_TOKEN" gh workflow run build-book.yml \
+            -R UtakataKyosui/TechBooks -f book="$books" -f myzenns_ref="$GITHUB_SHA"
+```
+
+削除しただけの本と `config.yaml` のないディレクトリは、slugに入れない。
+
+#### 失敗したとき
+
+| 失敗した場所 | 再実行の手順 |
+| --- | --- |
+| MyZennsの起動ジョブ（トークンの期限切れなど） | 原因を直し、MyZennsのActionsで失敗したジョブを再実行する。同じpushの差分で起動し直す |
+| TechBooksのビルド | TechBooksのActionsで失敗した実行を再実行する。入力値は前回と同じになる |
+| どちらの実行も残っていない | TechBooksの `build-book.yml` を手動で実行し、`book` に本のslug、`myzenns_ref` にMyZennsのcommit SHAを渡す |
+
+同じ本の組み合わせで新しい実行が始まると、古い実行は取り消される。
+新しい実行のほうが新しいMyZennsのcommitを使うため、取り消された実行はやり直さなくてよい。
 
 ## MyZennsから削除するもの
 
