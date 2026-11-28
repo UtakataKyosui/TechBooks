@@ -2,6 +2,7 @@ import {
   type Block,
   type BlockExtender,
   type Body,
+  backgroundImage,
   bottom,
   box,
   calculatePhysicalPadding,
@@ -39,6 +40,8 @@ export type Book = {
   title: string;
   summary: string;
   author: string;
+  /** 表紙画像のパス。ない本は扉から始める。 */
+  coverPath?: string;
   chapters: Chapter[];
 };
 
@@ -84,8 +87,8 @@ const gaps: Gap[] = [
   ["fallback", "footnote", 4],
 ];
 
-/** 柱。左右ページで寄せを変え、書名を刷る。 */
-const header = (title: string) => ({
+/** 柱。左右ページで寄せを変え、書名を刷る。coverPages は扉の前にある表紙のページ数。 */
+const header = (title: string, coverPages: number) => ({
   type: "flow" as const,
   position: "pillar" as const,
   blockOffset: -14,
@@ -94,7 +97,7 @@ const header = (title: string) => ({
       [
         p(title, {
           align: (pageIndex: number) =>
-            pageIndex % 2 === 1 ? "right" : "left",
+            (pageIndex - coverPages) % 2 === 1 ? "right" : "left",
           font: "SourceHanSansJP-Regular",
           firstIndent: 0,
           size: Q(11),
@@ -107,11 +110,11 @@ const header = (title: string) => ({
       },
     ),
   ],
-  page: (pageIndex: number) => pageIndex >= 2,
+  page: (pageIndex: number) => pageIndex - coverPages >= 2,
 });
 
-/** ノンブル。扉と目次には振らない。 */
-const footer = {
+/** ノンブル。表紙と扉と目次には振らない。 */
+const footer = (coverPages: number) => ({
   type: "flow" as const,
   position: "nombre" as const,
   blockOffset: 8,
@@ -123,8 +126,15 @@ const footer = {
       size: Q(11),
     }),
   ],
-  page: (pageIndex: number) => pageIndex >= 2,
-};
+  page: (pageIndex: number) => pageIndex - coverPages >= 2,
+});
+
+/** 表紙。画像を1ページ全面に敷く。 */
+const coverPage = (coverPath: string): (Block | BlockExtender)[] => [
+  backgroundImage(coverPath, { direction: "both", margin: 0, page: 0 }),
+  vspace(1),
+  newpage(),
+];
 
 /** 扉。書名と概要と著者を組む。 */
 const titlePage = (book: Book): Block[] => [
@@ -181,9 +191,11 @@ const tocPage = (): (Block | BlockExtender)[] => [
  * @param outPath 出力先のパス。
  */
 export const renderBook = async (book: Book, outPath: string) => {
+  const coverPages = book.coverPath ? 1 : 0;
   const body: Body = [
-    header(book.title),
-    footer,
+    header(book.title, coverPages),
+    footer(coverPages),
+    ...(book.coverPath ? coverPage(book.coverPath) : []),
     ...titlePage(book),
     ...tocPage(),
   ];

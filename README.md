@@ -47,6 +47,7 @@ MYZENNS_ROOT=../MyZenns BOOK=deterministic-codegen-with-llm pnpm dev
 - MyZennsが `books/<slug>/config.yaml` と章のMarkdownを所有する。
 - TechBooksは原稿を読み取るだけで、MyZennsを変更しない。
 - 章の順序と書誌情報にはZennの `config.yaml` をそのまま使う。
+- 本のディレクトリに `cover.png` があれば、PDFの先頭に全面画像の表紙ページを置く。ない本は扉から始まる。
 - PDF、キャッシュ、一時的なHTMLはTechBooks側にだけ生成する。
 - CIではMyZennsのcommit SHAを固定してcheckoutし、再現可能にする。
 
