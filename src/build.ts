@@ -111,7 +111,9 @@ const buildBook = async (slug: string): Promise<void> => {
     chapters.push({ title: frontmatter.title ?? name, blocks });
   }
 
+  const coverPath = join(bookDir, "cover.png");
   const book: Book = {
+    coverPath: existsSync(coverPath) ? coverPath : undefined,
     title: config.title,
     summary: config.summary ?? "",
     author: AUTHOR,
