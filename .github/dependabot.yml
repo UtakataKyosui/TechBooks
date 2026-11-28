@@ -1,0 +1,28 @@
+version: 2
+
+# PR のたびにビルドが 1 回走るため、更新はエコシステムごとに 1 つの PR へまとめる。
+# 公開直後に取り下げられる版を避けるため、公開から 3 日たった版だけを提案させる。
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore

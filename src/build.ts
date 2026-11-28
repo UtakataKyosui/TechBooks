@@ -31,7 +31,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     all: { type: "boolean" },
-    book: { type: "string", short: "b" },
+    book: { type: "string", short: "b", multiple: true },
     source: { type: "string", short: "s" },
   },
 });
@@ -126,13 +126,12 @@ const buildBook = async (slug: string): Promise<void> => {
 
 // slug は CLI 引数と環境変数 BOOK の両方から受ける。
 // vite プレビューは引数を渡せないため、BOOK 経由で対象を指定する。
-const arg =
-  (values.all ? "--all" : undefined) ??
+// --book を複数回渡すと、フォントの読み込みを 1 回で済ませたまま複数冊を組版できる。
+const requested =
   values.book ??
-  positionals[0] ??
-  process.env.BOOK;
+  (positionals[0] ?? process.env.BOOK)?.split(/\s+/).filter(Boolean);
 
-if (!arg) {
+if (!values.all && !requested?.length) {
   console.error(
     "usage: pnpm build --source <MyZenns path> --book <slug> [--all]",
   );
@@ -140,7 +139,7 @@ if (!arg) {
   process.exit(1);
 }
 
-const targets = arg === "--all" ? listSlugs() : [arg];
+const targets = values.all ? listSlugs() : (requested ?? []);
 for (const slug of targets) {
   await buildBook(slug);
 }
