@@ -43,7 +43,9 @@ PRの実行は、原稿をワークフローの `MYZENNS_PR_SHA` のcommitに固
 6. すべてのPDFが暗号化されていることを確かめる。1つでも平文があれば失敗する。
 7. キャッシュを保存する。一部の本だけの実行では、他の本のPDFとmanifestの行を
    残し、次の全冊ビルドで使い回す。全冊の実行では、MyZennsから消えた本のPDFを除く。
-8. 対象の本のPDFとビルド情報をActions Artifactとして7日間保存する。
+8. PDFとビルド情報をActions Artifactとして7日間保存する。本を指定した実行では
+   指定した本を、全冊の実行ではその実行で組版し直した本だけを入れる。
+   組版し直した本がない全冊の実行では、Artifactを作らない。
 
 privateリポジトリ間のcheckoutには、MyZennsだけを読めるfine-grained PATか
 GitHub Appのinstallation tokenを使う。トークンはsecretの
