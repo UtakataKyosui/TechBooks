@@ -87,6 +87,11 @@ gh variable set PDF_PASSWORD_VERSION -R UtakataKyosui/TechBooks --body 2
 
 TechBooksは2026年11月28日にpublicへ切り替えた。Artifactとログはログインした
 誰でも読める。
+
+mainはrulesetの `main` で守る。mainへの変更はPRからだけ入れられ、force pushと
+ブランチの削除はできない。1人で運用するため承認の数は0にして、レビューの
+スレッドがすべて解決していることだけをマージの条件にする。ビルドのジョブは
+組版に関わる変更でしか起動しないため、必須のステータスチェックにはしない。
 forkからのPRはbaseブランチのキャッシュを戻せるため、ワークフローを書き換えれば
 secretを使わずにキャッシュの中身を取り出せる。キャッシュとArtifactには
 暗号化したPDFしか入れないため、取り出されても開けない。
