@@ -195,9 +195,10 @@ jobs:
         run: |
           # compare API は 300 ファイルまでしか返さない。比べられないときは全冊をビルドする。
           books=""
-          if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
-              --jq '.files[].filename') \
-            && [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ]; then
+          if compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA") \
+            && [ "$(printf '%s' "$compare" | jq '.files | length')" -lt 300 ]; then
+            # 移動したファイルは、移動元の本もビルドし直す。
+            files=$(printf '%s' "$compare" | jq -r '.files[] | .filename, (.previous_filename // empty)')
             for s in $(printf '%s\n' "$files" | sed -n 's|^books/\([^/]*\)/.*|\1|p' | sort -u); do
               if [ -f "books/$s/config.yaml" ]; then
                 books="$books $s"
@@ -215,6 +216,7 @@ jobs:
             -f ref=main -f "inputs[book]=$books" -f "inputs[myzenns_ref]=$GITHUB_SHA"
 ```
 
+別の本へ移したファイルは、移動先と移動元の両方の本をビルドする。
 削除しただけの本と `config.yaml` のないディレクトリは、slugに入れない。
 
 #### 失敗したとき
