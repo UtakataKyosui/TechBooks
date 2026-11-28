@@ -71,8 +71,14 @@ jobs:
               echo "::error::book には slug を指定する: $BOOK"
               exit 1
             fi
+            if [ ! -f "myzenns/books/$BOOK/config.yaml" ]; then
+              echo "::error::MyZenns に本がない: $BOOK"
+              exit 1
+            fi
             slugs="$BOOK"
+            partial=true
           else
+            partial=false
             slugs=$(find myzenns/books -mindepth 2 -maxdepth 2 -name config.yaml -printf '%h\n' \
               | xargs -n1 basename | sort | tr '\n' ' ')
           fi
@@ -82,6 +88,7 @@ jobs:
           done > "$RUNNER_TEMP/trees.txt"
           {
             echo "slugs=$slugs"
+            echo "partial=$partial"
             echo "books-hash=$(sha256sum "$RUNNER_TEMP/trees.txt" | cut -c1-16)"
             echo "myzenns-sha=$(git -C myzenns rev-parse HEAD)"
             echo "myzenns-short-sha=$(git -C myzenns rev-parse --short=7 HEAD)"
@@ -206,15 +213,24 @@ jobs:
         if: steps.pdf-cache.outputs.cache-hit != 'true'
         env:
           SLUGS: ${{ steps.plan.outputs.slugs }}
+          PARTIAL: ${{ steps.plan.outputs.partial }}
         run: |
           mkdir -p out
-          # 対象から外れた本の PDF を、次のキャッシュへ持ち越さない。
-          for pdf in out/*.pdf; do
-            [ -e "$pdf" ] || continue
-            slug=$(basename "$pdf" .pdf)
-            case " $SLUGS " in *" $slug "*) ;; *) rm -f "$pdf" ;; esac
-          done
-          cp "$RUNNER_TEMP/trees.txt" out/manifest.txt
+          if [ "$PARTIAL" = true ]; then
+            # 一部の本だけの実行では、他の本の行と PDF を残し、次の全冊ビルドで使い回す。
+            touch out/manifest.txt
+            awk -F: 'NR == FNR { target[$1] = 1; next } !($1 in target)' \
+              "$RUNNER_TEMP/trees.txt" out/manifest.txt > "$RUNNER_TEMP/kept.txt"
+            sort "$RUNNER_TEMP/kept.txt" "$RUNNER_TEMP/trees.txt" > out/manifest.txt
+          else
+            # MyZenns から消えた本の PDF を、次のキャッシュへ持ち越さない。
+            for pdf in out/*.pdf; do
+              [ -e "$pdf" ] || continue
+              slug=$(basename "$pdf" .pdf)
+              case " $SLUGS " in *" $slug "*) ;; *) rm -f "$pdf" ;; esac
+            done
+            cp "$RUNNER_TEMP/trees.txt" out/manifest.txt
+          fi
 
       - name: Save PDF cache
         if: steps.pdf-cache.outputs.cache-hit != 'true'
@@ -232,11 +248,14 @@ jobs:
           PDF_HIT: ${{ steps.pdf-cache.outputs.cache-hit == 'true' }}
           NM_HIT: ${{ steps.nm-cache.outputs.cache-hit == 'true' }}
         run: |
+          # キャッシュには対象外の本の PDF も入っているため、対象の本だけを Artifact に入れる。
+          mkdir -p dist
+          for s in $SLUGS; do cp "out/$s.pdf" dist/; done
           {
             echo "techbooks: $GITHUB_SHA"
             echo "myzenns: $MYZENNS_SHA"
             echo "books: $SLUGS"
-          } > build-info.txt
+          } > dist/build-info.txt
           {
             echo "| 項目 | 値 |"
             echo "| --- | --- |"
@@ -251,9 +270,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: book-pdf-${{ github.run_number }}-myzenns-${{ steps.plan.outputs.myzenns-short-sha }}
-          path: |
-            out/*.pdf
-            build-info.txt
+          path: dist/
           if-no-files-found: error
           # PDF はすでに圧縮されているため、再圧縮に時間を使わない。
           compression-level: 0
