@@ -210,8 +210,9 @@ jobs:
             fi
           fi
           echo "ビルドする本: ${books:-全冊}"
-          GH_TOKEN="$DISPATCH_TOKEN" gh workflow run build-book.yml \
-            -R UtakataKyosui/TechBooks -f book="$books" -f myzenns_ref="$GITHUB_SHA"
+          GH_TOKEN="$DISPATCH_TOKEN" gh api \
+            repos/UtakataKyosui/TechBooks/actions/workflows/build-book.yml/dispatches \
+            -f ref=main -f "inputs[book]=$books" -f "inputs[myzenns_ref]=$GITHUB_SHA"
 ```
 
 削除しただけの本と `config.yaml` のないディレクトリは、slugに入れない。
